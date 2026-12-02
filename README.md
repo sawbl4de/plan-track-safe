@@ -39,6 +39,7 @@ Open the notebooks in VS Code or Jupyter and select the `.venv` kernel.
 
 ```
 plan-track-safe/
+├── day02_numpy_basics.ipynb    # Python/NumPy exercises; pendulum eigenvalues, down vs. up
 ├── day03_pendulum.ipynb        # nonlinear vs. linearized pendulum
 ├── day04_cartpole_lqr.ipynb    # cart-pole: linearization, controllability, pole placement, LQR
 ├── results/                    # saved figures
@@ -122,6 +123,46 @@ LQR is robust enough to stabilize the nonlinear system even with the printed A, 
 - **Module A: trajectory optimization from scratch.** Cart-pole swing-up by direct collocation in CasADi + IPOPT, with my own Lagrangian-derived dynamics, torque limits, and a study of how the initial guess affects success rate, solve time and cost (50+ runs each from zero, random, and constraint-violating guesses).
 - **Module B: heat-flow trajectory optimization on a real arm.** Build ROAHM's MAGMA / Bring the Heat (PHLAME) code, reproduce one experiment, and run it on the public AgileX PiPER arm URDF with sphere obstacles.
 - **Module C: safe, adaptive execution.** C1: linear time-varying MPC tracking the swing-up, solved as a QP with OSQP, with input limits and push disturbances. C2 (stretch): a control barrier function safety filter keeping the cart on the track. C3 (stretch): learning a 20% pole-mass error online with recursive least squares.
+
+---
+
+## What I learned, day by day
+
+I started this project with some C and no Python, control theory or optimization background. This log records what each day taught me.
+
+### Day 1: Python from C
+- **Environment:** isolated project environments with `python3 -m venv`, Jupyter notebooks in VS Code, git setup.
+- **Python vs. C:** no type declarations (types belong to values, not variables); indentation replaces braces; `/` always returns a float while `//` floors; integers never overflow (`2**100` just works); strings are immutable; `a, b = b, a + b` swaps without a temporary.
+- **Exercises (CS50P problem sets 0–1):**
+  - Transform input exactly as much as needed: `.strip()` removes only leading and trailing spaces, while `"".join(s.split())` removes every space, which silently accepted wrong answers like `4 2`.
+  - Boundaries matter: `<` vs. `<=` decided whether 7:00 counted as breakfast. The same mistake in a robot is a constraint that is off by one step.
+  - Every path through an `if`/`elif` chain must set the variable it promises, or raise a clear error.
+  - f-string formatting (`f"{x:.2f}"`) and the `if __name__ == "__main__":` guard, so files can be imported without running.
+
+### Day 2: the cart-pole and NumPy
+- **The cart-pole (Brunton B12):** four states (cart position, cart velocity, pole angle, pole angular velocity), one input (the force on the cart), and two fixed points: pole down (stable) and pole up (unstable). One input, more degrees of freedom than actuators: that is what *underactuated* means.
+- **Python data structures:** lists, slicing (`a[1:4]`, `a[-1]`), list comprehensions, tuples, dictionaries, `enumerate` and `zip`.
+- **NumPy:** arrays, slicing a state vector, `@` for matrix multiplication, `np.linalg.eig`. Vectorized operations replace explicit loops.
+- **Eigenvalues tell you stability:** the pendulum linearized about the bottom has purely imaginary eigenvalues ±j√(g/L), meaning endless oscillation; about the top it has real eigenvalues ±√(g/L), and the positive one means any small tilt grows exponentially.
+
+### Day 3: simulating dynamics
+- **Any ODE can be written in first-order form** ẋ = f(t, x) by stacking position and velocity into the state. This is the form every solver expects.
+- **`solve_ivp`:** the function takes the state and returns its rate of change; the solver chooses its own adaptive time steps, and `t_eval` only chooses where the answer is *reported* (by interpolation). Without `t_eval`, two simulations return different numbers of points and cannot be compared point by point.
+- **`sol.y` layout:** one row per state, one column per time point, shape `(n_states, n_times)`.
+- **Linearization is local:** sin θ ≈ θ is accurate near the expansion point and fails far from it (gap of 0.6° at 10°, 339° at 170°).
+- **Solver tolerance matters** (`rtol`, `atol` set the allowed error per step). Loose defaults let error build up near an unstable point until the simulation broke energy conservation. Always sanity-check results against physics you already know.
+- **Git:** `init`, `add`, `commit`, `push`, `.gitignore` for the virtual environment, personal access tokens.
+
+### Day 4: linearization, controllability, LQR
+- **Linearization is a first-order Taylor expansion:** A = ∂f/∂x and B = ∂f/∂u at the fixed point. By hand: substitute θ = π + φ, use sin θ ≈ −φ and cos θ ≈ −1, and drop products of small quantities.
+- **Numerical Jacobian** (central differences) as an independent check on hand-derived A and B. It caught a bracket bug in my own dynamics and two sign errors in the textbook.
+- **A check is only as good as the conditions it tests.** The upright check with u = 0 and v = 0 could not catch errors in terms that vanish there.
+- **Controllability:** rank[B, AB, A²B, A³B] = n means the input can steer every state.
+- **Pole placement vs. LQR:** both give u = −Kx. Pole placement lets me pick the closed-loop eigenvalues; LQR picks K to minimize ∫(xᵀQx + uᵀRu) dt, via the Riccati equation and K = R⁻¹BᵀP.
+- **Q and R set a trade-off between speed and control effort.** Only their ratio matters (the cart-position gain is exactly √(Q/R)). Faster responses always cost larger forces, which a real actuator may not deliver.
+- **Non-minimum-phase behaviour:** to move the cart right with the pole upright, the controller first pushes left.
+- **Measuring performance:** settling time (within 2% of the target, for good) and peak force, instead of reading plots by eye.
+- **Code habits:** keep related data together (store each controller's K with its result instead of matching names); define functions once and loop over variations instead of copying cells; Restart → Run All before every commit so saved outputs match the code.
 
 ---
 
