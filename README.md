@@ -12,7 +12,7 @@ This repository is my self-study project for robotics research. It starts from b
 |---|---|---|
 | 1 | Pendulum: nonlinear vs. linearized simulation | ✅ Done |
 | 2 | Cart-pole: dynamics, linearization, controllability, pole placement, LQR | ✅ Done |
-| 3 | `CartPole` class, recoverable-angle study, animation | 🔄 In progress |
+| 3 | `CartPole` class (done), recoverable-angle study, animation | 🔄 In progress |
 | 4 | LQR as a QP (CVXPY), MPC with input limits | ⏳ Next |
 | 5 | **Module A:** cart-pole swing-up by direct collocation (CasADi + IPOPT) | ⏳ Planned |
 | 6 | **Module C1:** MPC tracking of the swing-up trajectory | ⏳ Planned |
@@ -42,6 +42,7 @@ plan-track-safe/
 ├── day02_numpy_basics.ipynb    # Python/NumPy exercises; pendulum eigenvalues, down vs. up
 ├── day03_pendulum.ipynb        # nonlinear vs. linearized pendulum
 ├── day04_cartpole_lqr.ipynb    # cart-pole: linearization, controllability, pole placement, LQR
+├── day05_cartpole_class.ipynb  # reusable CartPole class; reproduces the Day 4 results
 ├── results/                    # saved figures
 └── README.md
 ```
@@ -163,6 +164,15 @@ I started this project with some C and no Python, control theory or optimization
 - **Non-minimum-phase behaviour:** to move the cart right with the pole upright, the controller first pushes left.
 - **Measuring performance:** settling time (within 2% of the target, for good) and peak force, instead of reading plots by eye.
 - **Code habits:** keep related data together (store each controller's K with its result instead of matching names); define functions once and loop over variations instead of copying cells; Restart → Run All before every commit so saved outputs match the code.
+
+### Day 5: packaging the model as a class
+- **Classes:** a class is a template and each object is one thing made from it. `__init__` runs automatically when an object is created and stores its parameters on `self`, which means "this particular object". Methods are functions that belong to the object; Python fills in `self` from the object before the dot, so `cp.simulate(x0, ctrl)` runs `CartPole.simulate(cp, x0, ctrl)`.
+- **Instance vs. class variables:** anything that belongs to one object goes in `__init__` as `self.something`. A list created at class level is shared by every object, so changing it through one object changes it for all.
+- **The `CartPole` class** bundles the parameters with `dynamics()`, `linearize()` (the numerical Jacobian) and `simulate()`. A different model is now one line, for example `CartPole(m=1.2)` for a 20% heavier pole, with no global variables to edit.
+- **Controllers as functions:** `simulate()` takes any function that maps a state to a force, so pole placement, LQR and later MPC all plug into the same simulation. An optional `u_max` clips the force to a real motor's limit.
+- **A Python trap:** a `lambda` created inside a loop uses the loop variable's *final* value unless it is frozen with a default argument (`lambda x, K=K: -K @ (x - w_r)`).
+- **Regression checks:** after restructuring code, rerun the old results through the new code and confirm they match. This caught the same missing-bracket bug in ω̇ a second time: B[3] came out as 2.0 instead of 0.1, and every downstream number was wrong.
+- **What to know about code you didn't write line by line:** what each function takes and what it returns, and what the result should look like. That is enough to use it and to notice when it is wrong.
 
 ---
 
