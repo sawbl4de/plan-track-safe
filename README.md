@@ -12,7 +12,7 @@ This repository is my self-study project for robotics research. It starts from b
 |---|---|---|
 | 1 | Pendulum: nonlinear vs. linearized simulation | ✅ Done |
 | 2 | Cart-pole: dynamics, linearization, controllability, pole placement, LQR | ✅ Done |
-| 3 | `CartPole` class, recoverable-angle study (done), animation | 🔄 In progress |
+| 3 | `CartPole` class, recoverable-angle study, animation | ✅ Done |
 | 4 | LQR as a QP (CVXPY), MPC with input limits | ⏳ Next |
 | 5 | **Module A:** cart-pole swing-up by direct collocation (CasADi + IPOPT) | ⏳ Planned |
 | 6 | **Module C1:** MPC tracking of the swing-up trajectory | ⏳ Planned |
@@ -137,6 +137,14 @@ LQR is robust enough to stabilize the nonlinear system even with the printed A, 
 
 **Interpretation.** The gentle controller recovers from *larger* tilts than the aggressive one. R is the price LQR assigns to force: with R = 0.0001 force is nearly free, so LQR picks huge gains (1491 N per radian of tilt) and asks for about 750 N at a 0.5 rad tilt. With a 50 N motor it gets 7% of that, spends the recovery pinned at the limit, and the closed loop is no longer the one LQR designed. The gentle controller (154 N per radian) asks for about 77 N, is only mildly clipped, and behaves as designed. A larger motor helps both.
 
+**Seen in motion,** both from the same 34° tilt with a 50 N motor:
+
+| Gentle LQR (R = 1): caught | Aggressive LQR (R = 0.0001): falls |
+|---|---|
+| ![Gentle LQR catches the pendulum](results/cartpole_lqr.gif) | ![Aggressive LQR fails](results/cartpole_lqr_aggressive.gif) |
+
+The aggressive controller spends 100% of the run at the ±50 N limit, and the pendulum falls and keeps spinning. The gentle controller catches it, but the cart drifts about 12 m along the track, because a cart-position gain of only 1 N/m barely cares where the cart ends up. A real track is finite: another limit a controller should know about.
+
 **What this motivates.** Tuning R until the force happens to stay under the limit is guesswork. The fix is a controller that knows the limit when it plans: **MPC with the constraint |u| ≤ u_max inside the optimization** (next stage). Recovering from much larger tilts, or swinging up from hanging down, needs **trajectory optimization** (Module A).
 
 ---
@@ -200,6 +208,8 @@ I started this project with some C and no Python, control theory or optimization
 - **Gains are newtons per unit of error.** Each entry of K says how hard the controller pushes for each unit of error in one state.
 - **R is the price of force in the LQR cost.** Cheap force (small R) gives large gains and aggressive control; expensive force gives small gains and gentle control.
 - **LQR's optimality and stability guarantee assumes the commanded force is delivered.** When the force is clipped, the real closed loop differs from the designed one, and an aggressive design can do worse than a gentle one.
+- **Defining a function is not running it.** `def make_gif(...)` only tells Python what the function means; nothing happens until it is called. Define each function once and call it as many times as needed, instead of copying the definition.
+- **Animating with Matplotlib:** `FuncAnimation` redraws the figure frame by frame and `PillowWriter` saves it as a GIF. With `set_aspect("equal")`, the figure size has to match the shape of the scene, or the drawing shrinks into a thin strip.
 - **Boolean indexing:** a True/False array filters another array (`tilts[ok]` keeps only the caught tilts).
 - **Rewriting code from understanding** (instead of copying it) is slower but made the class and the simulation loop much clearer.
 
