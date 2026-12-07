@@ -12,7 +12,7 @@ This repository is my self-study project for robotics research. It starts from b
 |---|---|---|
 | 1 | Pendulum: nonlinear vs. linearized simulation | ✅ Done |
 | 2 | Cart-pole: dynamics, linearization, controllability, pole placement, LQR | ✅ Done |
-| 3 | `CartPole` class (done), recoverable-angle study, animation | 🔄 In progress |
+| 3 | `CartPole` class, recoverable-angle study (done), animation | 🔄 In progress |
 | 4 | LQR as a QP (CVXPY), MPC with input limits | ⏳ Next |
 | 5 | **Module A:** cart-pole swing-up by direct collocation (CasADi + IPOPT) | ⏳ Planned |
 | 6 | **Module C1:** MPC tracking of the swing-up trajectory | ⏳ Planned |
@@ -43,6 +43,7 @@ plan-track-safe/
 ├── day03_pendulum.ipynb        # nonlinear vs. linearized pendulum
 ├── day04_cartpole_lqr.ipynb    # cart-pole: linearization, controllability, pole placement, LQR
 ├── day05_cartpole_class.ipynb  # reusable CartPole class; reproduces the Day 4 results
+├── day06_recoverable_angle.ipynb  # how far LQR can recover with a force limit
 ├── results/                    # saved figures
 └── README.md
 ```
@@ -119,6 +120,27 @@ LQR is robust enough to stabilize the nonlinear system even with the printed A, 
 
 ---
 
+## Result 3: How far can LQR recover with a real motor?
+
+**Question.** LQR is designed on the model linearized about upright, and a real motor has a force limit. From how large a starting tilt can LQR still catch the pendulum?
+
+**Setup.** Cart at x = 0, at rest, pendulum released at θ₀ = π + tilt, for tilts from 0.05 to 1.5 rad in steps of 0.05. Simulate 10 s on the nonlinear model with the force clipped to ±u_max. The pendulum counts as **caught** if it ends within 0.05 rad of upright and never tips more than 90° along the way. Two LQR designs with Q = I: aggressive (R = 0.0001) and gentle (R = 1).
+
+**Result.** Largest tilt each design recovers from:
+
+| Force limit | Aggressive LQR (R = 0.0001) | Gentle LQR (R = 1) |
+|---|---|---|
+| 50 N | 0.40 rad (23°) | 0.60 rad (34°) |
+| 100 N | 0.60 rad (34°) | 0.90 rad (52°) |
+
+![Recoverable angle with a 50 N force limit](results/recoverable_angle.png)
+
+**Interpretation.** The gentle controller recovers from *larger* tilts than the aggressive one. R is the price LQR assigns to force: with R = 0.0001 force is nearly free, so LQR picks huge gains (1491 N per radian of tilt) and asks for about 750 N at a 0.5 rad tilt. With a 50 N motor it gets 7% of that, spends the recovery pinned at the limit, and the closed loop is no longer the one LQR designed. The gentle controller (154 N per radian) asks for about 77 N, is only mildly clipped, and behaves as designed. A larger motor helps both.
+
+**What this motivates.** Tuning R until the force happens to stay under the limit is guesswork. The fix is a controller that knows the limit when it plans: **MPC with the constraint |u| ≤ u_max inside the optimization** (next stage). Recovering from much larger tilts, or swinging up from hanging down, needs **trajectory optimization** (Module A).
+
+---
+
 ## Roadmap
 
 - **Module A: trajectory optimization from scratch.** Cart-pole swing-up by direct collocation in CasADi + IPOPT, with my own Lagrangian-derived dynamics, torque limits, and a study of how the initial guess affects success rate, solve time and cost (50+ runs each from zero, random, and constraint-violating guesses).
@@ -173,6 +195,13 @@ I started this project with some C and no Python, control theory or optimization
 - **A Python trap:** a `lambda` created inside a loop uses the loop variable's *final* value unless it is frozen with a default argument (`lambda x, K=K: -K @ (x - w_r)`).
 - **Regression checks:** after restructuring code, rerun the old results through the new code and confirm they match. This caught the same missing-bracket bug in ω̇ a second time: B[3] came out as 2.0 instead of 0.1, and every downstream number was wrong.
 - **What to know about code you didn't write line by line:** what each function takes and what it returns, and what the result should look like. That is enough to use it and to notice when it is wrong.
+
+### Day 6: actuator limits
+- **Gains are newtons per unit of error.** Each entry of K says how hard the controller pushes for each unit of error in one state.
+- **R is the price of force in the LQR cost.** Cheap force (small R) gives large gains and aggressive control; expensive force gives small gains and gentle control.
+- **LQR's optimality and stability guarantee assumes the commanded force is delivered.** When the force is clipped, the real closed loop differs from the designed one, and an aggressive design can do worse than a gentle one.
+- **Boolean indexing:** a True/False array filters another array (`tilts[ok]` keeps only the caught tilts).
+- **Rewriting code from understanding** (instead of copying it) is slower but made the class and the simulation loop much clearer.
 
 ---
 
