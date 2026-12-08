@@ -13,7 +13,7 @@ This repository is my self-study project for robotics research. It starts from b
 | 1 | Pendulum: nonlinear vs. linearized simulation | ✅ Done |
 | 2 | Cart-pole: dynamics, linearization, controllability, pole placement, LQR | ✅ Done |
 | 3 | `CartPole` class, recoverable-angle study, animation | ✅ Done |
-| 4 | LQR as a QP (CVXPY), MPC with input limits | ⏳ Next |
+| 4 | CVXPY basics ✅; LQR as a QP, MPC with input limits | 🔄 In progress |
 | 5 | **Module A:** cart-pole swing-up by direct collocation (CasADi + IPOPT) | ⏳ Planned |
 | 6 | **Module C1:** MPC tracking of the swing-up trajectory | ⏳ Planned |
 | 7 | **Module B:** ROAHM's MAGMA heat-flow optimizer on the AgileX PiPER arm | ⏳ Planned |
@@ -28,7 +28,7 @@ git clone https://github.com/sawbl4de/plan-track-safe.git
 cd plan-track-safe
 python3 -m venv .venv
 source .venv/bin/activate
-pip install numpy scipy matplotlib jupyter ipykernel
+pip install numpy scipy matplotlib jupyter ipykernel cvxpy
 ```
 
 Open the notebooks in VS Code or Jupyter and select the `.venv` kernel.
@@ -44,6 +44,7 @@ plan-track-safe/
 ├── day04_cartpole_lqr.ipynb    # cart-pole: linearization, controllability, pole placement, LQR
 ├── day05_cartpole_class.ipynb  # reusable CartPole class; reproduces the Day 4 results
 ├── day06_recoverable_angle.ipynb  # how far LQR can recover with a force limit
+├── day07_cvxpy_basics.ipynb    # CVXPY: least squares, a QP, a non-convex refusal, one-step MPC
 ├── results/                    # saved figures
 └── README.md
 ```
@@ -212,6 +213,13 @@ I started this project with some C and no Python, control theory or optimization
 - **Animating with Matplotlib:** `FuncAnimation` redraws the figure frame by frame and `PillowWriter` saves it as a GIF. With `set_aspect("equal")`, the figure size has to match the shape of the scene, or the drawing shrinks into a thin strip.
 - **Boolean indexing:** a True/False array filters another array (`tilts[ok]` keeps only the caught tilts).
 - **Rewriting code from understanding** (instead of copying it) is slower but made the class and the simulation loop much clearer.
+
+### Day 7: CVXPY and a first taste of MPC
+- **Stating a problem instead of solving it by hand:** in CVXPY I declare a variable, an objective and constraints, and the solver finds the answer. Least squares for a noisy line matched `np.polyfit` exactly (a = 1.8863, b = 2.1379), and the tiny QP (minimize (x−3)² subject to x ≤ 1) gave x = 1 and value 4, as I worked out on paper.
+- **DCP rules decide what CVXPY accepts.** `x**2 == 1` is refused: x² is convex, but an equality constraint must have affine sides. The set {−1, +1} is not convex, so the solver cannot guarantee a global answer.
+- **One-step MPC:** discretize the linearized cart-pole (A_d = I + dt·A, B_d = dt·B, dt = 0.05 s), then choose the single force u that minimizes ‖x_next‖² + R·u² subject to |u| ≤ u_max. A 50 N limit changes nothing because it never binds; a 0.2 N limit binds and clips the force.
+- **One step is not enough:** the force reaches the pole angle only through the velocity, so after one step the tilt is unchanged (0.200 rad) however hard I push. MPC needs a horizon of several steps to see the effect of a force.
+- **Debugging notes:** `cp.Problem(objective, constraints)` takes the constraints *outside* `cp.Minimize(...)`. Forgetting `+ dt * A` froze the model, so u came out exactly 0 for every limit. Printing `np.shape(...)` of every matrix found a scalar where a (4, 1) matrix should be.
 
 ---
 
