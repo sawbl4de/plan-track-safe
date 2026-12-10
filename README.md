@@ -13,7 +13,7 @@ This repository is my self-study project for robotics research. It starts from b
 | 1 | Pendulum: nonlinear vs. linearized simulation | ✅ Done |
 | 2 | Cart-pole: dynamics, linearization, controllability, pole placement, LQR | ✅ Done |
 | 3 | `CartPole` class, recoverable-angle study, animation | ✅ Done |
-| 4 | CVXPY basics ✅; LQR as a QP, MPC with input limits | 🔄 In progress |
+| 4 | CVXPY basics ✅; LQR as a QP ✅; MPC with input limits | 🔄 In progress |
 | 5 | **Module A:** cart-pole swing-up by direct collocation (CasADi + IPOPT) | ⏳ Planned |
 | 6 | **Module C1:** MPC tracking of the swing-up trajectory | ⏳ Planned |
 | 7 | **Module B:** ROAHM's MAGMA heat-flow optimizer on the AgileX PiPER arm | ⏳ Planned |
@@ -45,6 +45,7 @@ plan-track-safe/
 ├── day05_cartpole_class.ipynb  # reusable CartPole class; reproduces the Day 4 results
 ├── day06_recoverable_angle.ipynb  # how far LQR can recover with a force limit
 ├── day07_cvxpy_basics.ipynb    # CVXPY: least squares, a QP, a non-convex refusal, one-step MPC
+├── day08_lqr_as_qp.ipynb       # 40-step QP planner; matches discrete LQR; plans within a force limit
 ├── results/                    # saved figures
 └── README.md
 ```
@@ -220,6 +221,16 @@ I started this project with some C and no Python, control theory or optimization
 - **One-step MPC:** discretize the linearized cart-pole (A_d = I + dt·A, B_d = dt·B, dt = 0.05 s), then choose the single force u that minimizes ‖x_next‖² + R·u² subject to |u| ≤ u_max. A 50 N limit changes nothing because it never binds; a 0.2 N limit binds and clips the force.
 - **One step is not enough:** the force reaches the pole angle only through the velocity, so after one step the tilt is unchanged (0.200 rad) however hard I push. MPC needs a horizon of several steps to see the effect of a force.
 - **Debugging notes:** `cp.Problem(objective, constraints)` takes the constraints *outside* `cp.Minimize(...)`. Forgetting `+ dt * A` froze the model, so u came out exactly 0 for every limit. Printing `np.shape(...)` of every matrix found a scalar where a (4, 1) matrix should be.
+
+### Day 8: LQR as a QP, and planning within a force limit
+- **Discretization:** a computer chooses a force every dt = 0.05 s, so the model ẋ = Ax + Bu becomes a step rule, x_next = (I + dt·A)x + (dt·B)u (Euler's method). In this step rule the tilt row contains no u: a push changes the velocities first and the tilt only one step later.
+- **Looking ahead:** the step rule predicts the future, so the computer can choose a whole sequence of pushes by scoring the predicted trajectory. I planned 40 pushes (2 s, about the time the pole takes to fall or recover), minimizing Σ(xᵀQx + R·u²) over the horizon.
+- **A QP:** a quadratic objective (a bowl, because Q ⪰ 0 and R > 0) with linear constraints (the step rule, written 40 times, and the force limit). A convex bowl has one bottom, so the solver finds the global best plan.
+- **Terminal cost:** the plan ends at 2 s but the pole does not, so the last state carries xᵀPx, where P comes from the discrete Riccati equation and is the cost of acting optimally forever after.
+- **Check against LQR:** with that terminal cost, the QP's first push equals the discrete LQR push −K·x₀: both −95.985759 N, difference 1.2 × 10⁻⁹. LQR is the unconstrained special case of this QP.
+- **Adding a limit is one line:** with |u| ≤ 20 N the plan pushes at exactly −20 N for the first several steps and the tilt recovers more slowly. LQR is a fixed formula and has nowhere to put this rule; the QP plans around it instead of being clipped afterwards.
+- **Next step (MPC):** the plan comes from a linear prediction, so the real nonlinear system drifts from it. Re-planning from the measured state every step and applying only the first push turns this planner into model predictive control.
+- **Debugging notes:** the default solver warned "solution may be inaccurate" on the limited problem and returned a wrong first state; switching to `solver=cp.CLARABEL` fixed it.
 
 ---
 
