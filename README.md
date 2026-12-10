@@ -13,7 +13,7 @@ This repository is my self-study project for robotics research. It starts from b
 | 1 | Pendulum: nonlinear vs. linearized simulation | ✅ Done |
 | 2 | Cart-pole: dynamics, linearization, controllability, pole placement, LQR | ✅ Done |
 | 3 | `CartPole` class, recoverable-angle study, animation | ✅ Done |
-| 4 | CVXPY basics ✅; LQR as a QP ✅; MPC with input limits | 🔄 In progress |
+| 4 | CVXPY basics, LQR as a QP, MPC with a force limit | ✅ Done |
 | 5 | **Module A:** cart-pole swing-up by direct collocation (CasADi + IPOPT) | ⏳ Planned |
 | 6 | **Module C1:** MPC tracking of the swing-up trajectory | ⏳ Planned |
 | 7 | **Module B:** ROAHM's MAGMA heat-flow optimizer on the AgileX PiPER arm | ⏳ Planned |
@@ -46,6 +46,7 @@ plan-track-safe/
 ├── day06_recoverable_angle.ipynb  # how far LQR can recover with a force limit
 ├── day07_cvxpy_basics.ipynb    # CVXPY: least squares, a QP, a non-convex refusal, one-step MPC
 ├── day08_lqr_as_qp.ipynb       # 40-step QP planner; matches discrete LQR; plans within a force limit
+├── day09_mpc.ipynb             # MPC with a 20 N limit vs. clipped LQR on the nonlinear cart-pole
 ├── results/                    # saved figures
 └── README.md
 ```
@@ -151,6 +152,24 @@ The aggressive controller spends 100% of the run at the ±50 N limit, and the pe
 
 ---
 
+## Result 4: MPC vs. clipped LQR with a 20 N motor
+
+The Day 8 planner becomes a controller: every 0.05 s it measures the state, plans 40 pushes (2 s ahead) with |u| ≤ 20 N, applies only the first push, and re-plans. The planner predicts with the linearized Euler model; the plant is the full nonlinear cart-pole, solved with `solve_ivp`. Both controllers run in the same zero-order-hold loop (decide, hold the force for 0.05 s, repeat), so the comparison is fair.
+
+| Starting tilt | MPC (20 N) | Clipped LQR (20 N) |
+|---|---|---|
+| 0.10 rad | caught | caught |
+| 0.20 rad | caught | caught |
+| 0.25 rad | **caught** | **fell** |
+| 0.30 rad | fell | fell |
+
+At 0.25 rad both controllers push at the full −20 N for the first second. MPC switches to braking at about 0.95 s; clipped LQR switches one step later, overshoots and loses the pole. One step of timing is the whole difference.
+
+### Lesson: plan with the limit instead of clipping afterwards
+LQR's gain was designed assuming any force is available, so it brakes late, expecting to stop the pole with a large force that the motor cannot deliver. MPC's look-ahead includes the limit, so it sees the overshoot coming and brakes early. Beyond about 0.3 rad no controller can recover with 20 N; the limit is physical, not a controller failure.
+
+---
+
 ## Roadmap
 
 - **Module A: trajectory optimization from scratch.** Cart-pole swing-up by direct collocation in CasADi + IPOPT, with my own Lagrangian-derived dynamics, torque limits, and a study of how the initial guess affects success rate, solve time and cost (50+ runs each from zero, random, and constraint-violating guesses).
@@ -231,6 +250,13 @@ I started this project with some C and no Python, control theory or optimization
 - **Adding a limit is one line:** with |u| ≤ 20 N the plan pushes at exactly −20 N for the first several steps and the tilt recovers more slowly. LQR is a fixed formula and has nowhere to put this rule; the QP plans around it instead of being clipped afterwards.
 - **Next step (MPC):** the plan comes from a linear prediction, so the real nonlinear system drifts from it. Re-planning from the measured state every step and applying only the first push turns this planner into model predictive control.
 - **Debugging notes:** the default solver warned "solution may be inaccurate" on the limited problem and returned a wrong first state; switching to `solver=cp.CLARABEL` fixed it.
+
+### Day 9: model predictive control
+- **MPC is the QP planner in a loop:** measure the state, convert it to deviation from upright (θ − π), plan 40 pushes with the force limit, apply only the first push for 0.05 s, throw the rest of the plan away, and repeat. Re-planning from the measured state corrects for the gap between the linear prediction and the nonlinear plant.
+- **The controller returns a force, not a state:** the physics produces the next state.
+- **Zero-order hold:** a real controller decides once per step and holds the force. My `simulate()` asks the controller for a force at every internal `solve_ivp` evaluation, which is fine for u = −Kx but would solve hundreds of QPs per step for MPC, so I wrote a loop that integrates 0.05 s at a time with the force held.
+- **Why MPC wins:** clipped LQR is not short-sighted (it asks for over 100 N at 0.25 rad); it plans as if force were unlimited and the clip spoils the plan. MPC plans knowing it has only 20 N, so it starts braking earlier.
+- **The limit is physical:** at 0.3 rad both controllers lose the pole. A better controller widens the recoverable range only up to what the motor can physically do.
 
 ---
 
